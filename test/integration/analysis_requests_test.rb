@@ -39,6 +39,9 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
       lifecycle_state: "failed",
       recoverable_failure: true,
       automatic_retry_count: 1,
+      gemini_interaction_id: "previous-interaction",
+      gemini_accepted_at: 1.minute.ago,
+      gemini_interaction_check_count: 3,
       failure_message: "Gemini quota is temporarily exhausted."
     )
 
@@ -48,6 +51,9 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to "/workspace"
     assert_equal "queued", analysis_request.reload.lifecycle_state
+    assert_nil analysis_request.gemini_interaction_id
+    assert_nil analysis_request.gemini_accepted_at
+    assert_equal 0, analysis_request.gemini_interaction_check_count
   end
 
   test "a visitor receives validation feedback for malformed and unsupported source URLs" do

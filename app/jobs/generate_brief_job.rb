@@ -29,7 +29,8 @@ class GenerateBriefJob < ApplicationJob
   private
 
   def claim_queued_request(analysis_request_id)
-    AnalysisRequest.active.where(id: analysis_request_id, lifecycle_state: "queued").update_all(lifecycle_state: "processing", updated_at: Time.current) == 1
+    AnalysisRequest.active.where(id: analysis_request_id, lifecycle_state: "queued", gemini_interaction_id: nil)
+      .update_all(lifecycle_state: "processing", updated_at: Time.current) == 1
   end
 
   def gemini_adapter
@@ -67,11 +68,7 @@ class GenerateBriefJob < ApplicationJob
 
   def complete_interaction(analysis_request, interaction)
     unless analysis_request.complete_with_brief!(generated_brief: interaction.brief, output_language: OUTPUT_LANGUAGE)
-      analysis_request.update!(
-        lifecycle_state: "failed",
-        recoverable_failure: true,
-        failure_message: GeminiAdapter::INVALID_BRIEF_MESSAGE
-      )
+      analysis_request.mark_recoverable_failure!(GeminiAdapter::INVALID_BRIEF_MESSAGE)
       return
     end
 

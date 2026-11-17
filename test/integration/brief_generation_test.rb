@@ -64,6 +64,9 @@ class BriefGenerationTest < ActionDispatch::IntegrationTest
       first_check = enqueued_jobs.reverse.find { |job| job[:job] == CheckGeminiInteractionJob }
       assert_in_delta 5, first_check.fetch(:at) - Time.current.to_f, 1
 
+      GenerateBriefJob.perform_now(analysis_request.id)
+      assert_equal 1, adapter.submissions
+
       CheckGeminiInteractionJob.perform_now(analysis_request.id)
       assert_equal "processing", analysis_request.reload.lifecycle_state
       second_check = enqueued_jobs.reverse.find { |job| job[:job] == CheckGeminiInteractionJob }
@@ -74,7 +77,6 @@ class BriefGenerationTest < ActionDispatch::IntegrationTest
       assert_equal 5, analysis_request.brief.key_conclusions.length
       assert_equal [ "interaction-accepted", "interaction-accepted" ], adapter.checked_interaction_ids
 
-      GenerateBriefJob.perform_now(analysis_request.id)
       assert_equal 1, adapter.submissions
     end
   end

@@ -71,6 +71,10 @@ class AnalysisRequest < ApplicationRecord
     true
   end
 
+  def mark_recoverable_failure!(message)
+    update!(lifecycle_state: "failed", recoverable_failure: true, failure_message: message)
+  end
+
   def cancellable?
     lifecycle_state.in?(%w[queued processing])
   end
@@ -84,7 +88,15 @@ class AnalysisRequest < ApplicationRecord
     with_lock do
       return false if archived? || !recoverable_failure?
 
-      update!(lifecycle_state: "queued", automatic_retry_count: 0, recoverable_failure: false, failure_message: nil)
+      update!(
+        lifecycle_state: "queued",
+        automatic_retry_count: 0,
+        recoverable_failure: false,
+        failure_message: nil,
+        gemini_interaction_id: nil,
+        gemini_accepted_at: nil,
+        gemini_interaction_check_count: 0
+      )
       true
     end
   end

@@ -56,11 +56,7 @@ class CheckGeminiInteractionJob < ApplicationJob
   def complete_interaction(analysis_request, interaction)
     return if analysis_request.complete_with_brief!(generated_brief: interaction.brief, output_language: OUTPUT_LANGUAGE)
 
-    analysis_request.update!(
-      lifecycle_state: "failed",
-      recoverable_failure: true,
-      failure_message: GeminiAdapter::INVALID_BRIEF_MESSAGE
-    )
+    analysis_request.mark_recoverable_failure!(GeminiAdapter::INVALID_BRIEF_MESSAGE)
   end
 
   def fail_request(analysis_request, message)
