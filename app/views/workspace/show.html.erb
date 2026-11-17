@@ -1,4 +1,4 @@
-<% if @display_analysis_requests.any?(&:active?) %>
+<% if @display_analysis_requests.any?(&:active_lifecycle?) %>
   <% content_for :head do %>
     <meta http-equiv="refresh" content="5">
   <% end %>

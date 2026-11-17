@@ -51,8 +51,24 @@ class AnalysisRequest < ApplicationRecord
     lifecycle_state == "failed"
   end
 
-  def active?
+  def active_lifecycle?
     lifecycle_state.in?(%w[queued processing])
+  end
+
+  def mark_gemini_active_status!(status)
+    state = { "queued" => "queued", "in_progress" => "processing" }[status]
+    return false unless state
+
+    update!(lifecycle_state: state)
+    true
+  end
+
+  def complete_with_brief!(generated_brief:, output_language:)
+    return false unless generated_brief.is_a?(GeneratedBrief)
+
+    create_brief!(generated_brief.to_h.merge(source_url:, output_language:))
+    update!(lifecycle_state: "completed", recoverable_failure: false, failure_message: nil)
+    true
   end
 
   def cancellable?
