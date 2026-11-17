@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_08_27_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_17_150000) do
   create_table "analysis_requests", force: :cascade do |t|
     t.integer "active_slot"
     t.datetime "archived_at"
@@ -21,6 +21,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_08_27_100000) do
     t.boolean "recoverable_failure", default: false, null: false
     t.string "source_url", null: false
     t.datetime "updated_at", null: false
+    t.string "gemini_interaction_id"
+    t.datetime "gemini_accepted_at"
+    t.integer "gemini_interaction_check_count", default: 0, null: false
     t.index ["active_slot"], name: "index_one_active_analysis_request", unique: true
     t.index ["archived_at"], name: "index_analysis_requests_on_archived_at"
     t.index ["created_at"], name: "index_analysis_requests_on_created_at"

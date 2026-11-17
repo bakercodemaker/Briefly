@@ -48,6 +48,37 @@ class BriefGenerationTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a background interaction is persisted, polled on schedule, and never resubmitted after acceptance" do
+    adapter = FakeBackgroundGeminiAdapter.new
+
+    with_gemini_adapter(adapter) do
+      post "/analysis_requests", params: { analysis_request: { source_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } }
+      analysis_request = AnalysisRequest.last
+
+      perform_enqueued_jobs(only: GenerateBriefJob)
+
+      assert_equal "interaction-accepted", analysis_request.reload.gemini_interaction_id
+      assert_not_nil analysis_request.gemini_accepted_at
+      assert_equal "queued", analysis_request.lifecycle_state
+      assert_enqueued_with(job: CheckGeminiInteractionJob, args: [ analysis_request.id ])
+      first_check = enqueued_jobs.reverse.find { |job| job[:job] == CheckGeminiInteractionJob }
+      assert_in_delta 5, first_check.fetch(:at) - Time.current.to_f, 1
+
+      CheckGeminiInteractionJob.perform_now(analysis_request.id)
+      assert_equal "processing", analysis_request.reload.lifecycle_state
+      second_check = enqueued_jobs.reverse.find { |job| job[:job] == CheckGeminiInteractionJob }
+      assert_in_delta 15, second_check.fetch(:at) - Time.current.to_f, 1
+
+      CheckGeminiInteractionJob.perform_now(analysis_request.id)
+      assert_equal "completed", analysis_request.reload.lifecycle_state
+      assert_equal 5, analysis_request.brief.key_conclusions.length
+      assert_equal [ "interaction-accepted", "interaction-accepted" ], adapter.checked_interaction_ids
+
+      GenerateBriefJob.perform_now(analysis_request.id)
+      assert_equal 1, adapter.submissions
+    end
+  end
+
   test "a visitor can read a saved Brief" do
     analysis_request = AnalysisRequest.create!(source_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     brief = Brief.create!(
@@ -327,16 +358,16 @@ class BriefGenerationTest < ActionDispatch::IntegrationTest
 
     attr_reader :attempts
 
-    def analyze(source_url:, output_language:)
+    def create_interaction(source_url:, output_language:)
       @attempts += 1
       @received_arguments = [ source_url, output_language ]
       @lifecycle_states_seen = [ AnalysisRequest.find_by!(source_url:).lifecycle_state ]
 
       outcome = @outcomes.shift || :success
       raise outcome if outcome.is_a?(Exception)
-      return outcome if outcome.is_a?(GeneratedBrief)
+      brief = outcome if outcome.is_a?(GeneratedBrief)
 
-      GeneratedBrief.new(
+      brief ||= GeneratedBrief.new(
         source_url: source_url,
         source_title: "Wykład o skupieniu",
         source_channel: "Kanał Wiedzy",
@@ -357,6 +388,31 @@ class BriefGenerationTest < ActionDispatch::IntegrationTest
           "Kończ jeden kontekst przed kolejnym."
         ]
       )
+      GeminiAdapter::Interaction.new(id: "interaction-#{@attempts}", status: "completed", brief:)
+    end
+  end
+
+  class FakeBackgroundGeminiAdapter
+    attr_reader :submissions, :checked_interaction_ids
+
+    def initialize
+      @submissions = 0
+      @checked_interaction_ids = []
+      @statuses = %w[in_progress completed]
+    end
+
+    def create_interaction(source_url:, output_language:)
+      @submissions += 1
+      GeminiAdapter::Interaction.new(id: "interaction-accepted", status: "queued")
+    end
+
+    def get_interaction(id, source_url:, output_language:)
+      @checked_interaction_ids << id
+      status = @statuses.shift
+      brief = if status == "completed"
+        FakeGeminiAdapter.new.create_interaction(source_url:, output_language:).brief
+      end
+      GeminiAdapter::Interaction.new(id:, status:, brief:)
     end
   end
 
@@ -367,7 +423,7 @@ class BriefGenerationTest < ActionDispatch::IntegrationTest
       @attempts = 0
     end
 
-    def analyze(source_url:, output_language:)
+    def create_interaction(source_url:, output_language:)
       @attempts += 1
       AnalysisRequest.find_by!(source_url:).archive!
       raise GeminiAdapter::RetryableError, "Gemini quota is temporarily exhausted."

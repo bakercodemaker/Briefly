@@ -51,6 +51,10 @@ class AnalysisRequest < ApplicationRecord
     lifecycle_state == "failed"
   end
 
+  def active?
+    lifecycle_state.in?(%w[queued processing])
+  end
+
   def cancellable?
     lifecycle_state.in?(%w[queued processing])
   end

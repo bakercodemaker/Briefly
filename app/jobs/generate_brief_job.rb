@@ -8,18 +8,11 @@ class GenerateBriefJob < ApplicationJob
 
     analysis_request = AnalysisRequest.find(analysis_request_id)
     Rails.logger.info("brief_generation.started analysis_request_id=#{analysis_request.id}")
-    generated_brief = Rails.logger.tagged("analysis_request_id=#{analysis_request.id}") do
-      gemini_adapter.analyze(source_url: analysis_request.source_url, output_language: OUTPUT_LANGUAGE)
+    interaction = Rails.logger.tagged("analysis_request_id=#{analysis_request.id}") do
+      gemini_adapter.create_interaction(source_url: analysis_request.source_url, output_language: OUTPUT_LANGUAGE)
     end
 
-    AnalysisRequest.transaction do
-      analysis_request.lock!
-      return if analysis_request.archived?
-
-      analysis_request.create_brief!(generated_brief.to_h.merge(source_url: analysis_request.source_url, output_language: OUTPUT_LANGUAGE))
-      analysis_request.update!(lifecycle_state: "completed", recoverable_failure: false, failure_message: nil)
-    end
-    Rails.logger.info("brief_generation.completed analysis_request_id=#{analysis_request.id}")
+    accept_interaction(analysis_request, interaction)
   rescue GeminiAdapter::RetryableError => error
     handle_retryable_failure(analysis_request_id, error)
   rescue GeminiAdapter::Error => error
@@ -41,6 +34,55 @@ class GenerateBriefJob < ApplicationJob
 
   def gemini_adapter
     Rails.configuration.x.gemini_adapter || GeminiAdapter.new
+  end
+
+  def accept_interaction(analysis_request, interaction)
+    AnalysisRequest.transaction do
+      analysis_request.lock!
+      return if analysis_request.archived?
+
+      state = lifecycle_state_for(interaction.status)
+      analysis_request.update!(
+        gemini_interaction_id: interaction.id,
+        gemini_accepted_at: Time.current,
+        gemini_interaction_check_count: 0,
+        lifecycle_state: state,
+        recoverable_failure: false,
+        failure_message: nil
+      )
+      case interaction.status
+      when "completed"
+        complete_interaction(analysis_request, interaction)
+      when "queued", "in_progress"
+        CheckGeminiInteractionJob.set(wait: CheckGeminiInteractionJob::FIRST_CHECK_DELAY).perform_later(analysis_request.id)
+      else
+        analysis_request.update!(
+          lifecycle_state: interaction.status == "cancelled" ? "cancelled" : "failed",
+          recoverable_failure: interaction.status != "cancelled",
+          failure_message: "Gemini could not complete this analysis (#{interaction.status})."
+        )
+      end
+    end
+  end
+
+  def lifecycle_state_for(status)
+    case status
+    when "queued" then "queued"
+    when "in_progress" then "processing"
+    when "completed" then "completed"
+    else "failed"
+    end
+  end
+
+  def complete_interaction(analysis_request, interaction)
+    unless interaction.brief.is_a?(GeneratedBrief)
+      analysis_request.update!(lifecycle_state: "failed", recoverable_failure: true, failure_message: GeminiAdapter::INVALID_BRIEF_MESSAGE)
+      return
+    end
+
+    analysis_request.create_brief!(interaction.brief.to_h.merge(source_url: analysis_request.source_url, output_language: OUTPUT_LANGUAGE))
+    analysis_request.update!(lifecycle_state: "completed", recoverable_failure: false, failure_message: nil)
+    Rails.logger.info("brief_generation.completed analysis_request_id=#{analysis_request.id}")
   end
 
   def handle_retryable_failure(analysis_request_id, error)

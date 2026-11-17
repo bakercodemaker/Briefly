@@ -72,6 +72,19 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
     assert_select "p", "Wait for an active analysis request to finish before queueing another."
   end
 
+  test "the workspace refreshes while a visible analysis request is active and stops afterward" do
+    analysis_request = AnalysisRequest.create!(source_url: "https://youtu.be/active")
+
+    get workspace_path
+
+    assert_select "meta[http-equiv='refresh'][content='5']"
+
+    analysis_request.update!(lifecycle_state: "completed")
+    get workspace_path
+
+    assert_select "meta[http-equiv='refresh']", count: 0
+  end
+
   test "a visitor archives a completed request and its Brief from active history" do
     analysis_request = AnalysisRequest.create!(source_url: "https://youtu.be/dQw4w9WgXcQ")
     brief = create_brief_for(analysis_request, source_title: "Archive me")

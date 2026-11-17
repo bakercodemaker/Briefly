@@ -1,3 +1,9 @@
+<% if @display_analysis_requests.any?(&:active?) %>
+  <% content_for :head do %>
+    <meta http-equiv="refresh" content="5">
+  <% end %>
+<% end %>
+
 <main class="mx-auto flex min-h-screen max-w-6xl flex-col justify-center px-6 py-16 sm:px-10">
   <p class="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-700">Briefly</p>
   <h1 class="mt-4 text-4xl font-semibold tracking-tight text-slate-950">Read with focus.</h1>
@@ -26,7 +32,7 @@
           <li class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4">
             <a href="<%= analysis_request.source_url %>" class="min-w-0 truncate text-sm text-slate-700 underline"><%= analysis_request.display_title %></a>
             <div class="flex shrink-0 items-center gap-3">
-              <span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-amber-800"><%= analysis_request.lifecycle_state %></span>
+              <span role="status" class="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-amber-800"><%= analysis_request.lifecycle_state %></span>
               <% if analysis_request.brief %>
                 <%= link_to "Open Brief", workspace_path(brief_id: analysis_request.brief), class: "text-sm font-semibold text-emerald-700 underline" %>
               <% end %>

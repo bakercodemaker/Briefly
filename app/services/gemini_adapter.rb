@@ -17,28 +17,58 @@ class GeminiAdapter
     end
   end
 
+  Interaction = Struct.new(:id, :status, :brief, keyword_init: true)
+
   INTERACTIONS_URI = URI("https://generativelanguage.googleapis.com/v1beta/interactions")
 
   def self.configured?
     ENV["GEMINI_API_KEY"].present?
   end
 
-  def analyze(source_url:, output_language:)
-    response = post_interaction(source_url:, output_language:)
-    response_body = response_body_from(response)
-    raise provider_error(response, response_body) unless response.is_a?(Net::HTTPSuccess)
-
-    output_text = output_text_from(response_body)
-    raise RetryableError, UNREADABLE_RESPONSE_MESSAGE unless output_text.is_a?(String)
-
-    generated_brief_from(JSON.parse(output_text), source_url:, output_language:)
+  def create_interaction(source_url:, output_language:)
+    response = request(Net::HTTP::Post, INTERACTIONS_URI, body: interaction_payload(source_url:, output_language:))
+    interaction_from_response(response, require_id: true, source_url:, output_language:)
   rescue JSON::ParserError, KeyError, ArgumentError => error
-    raise RetryableError, "Gemini returned an unreadable Brief: #{error.message}"
+    raise RetryableError, "Gemini returned an unreadable interaction: #{error.message}"
+  rescue Net::OpenTimeout, Net::ReadTimeout, SocketError => error
+    raise RetryableError, "Gemini is temporarily unavailable: #{error.message}"
+  end
+
+  def get_interaction(id, source_url:, output_language:)
+    uri = URI("#{INTERACTIONS_URI}/#{URI.encode_www_form_component(id)}")
+    response = request(Net::HTTP::Get, uri)
+    interaction = interaction_from_response(response, require_id: true, source_url:, output_language:)
+    raise RetryableError, "Gemini returned a different interaction ID." unless interaction.id == id
+
+    interaction
+  rescue JSON::ParserError, KeyError, ArgumentError => error
+    raise RetryableError, "Gemini returned an unreadable interaction: #{error.message}"
   rescue Net::OpenTimeout, Net::ReadTimeout, SocketError => error
     raise RetryableError, "Gemini is temporarily unavailable: #{error.message}"
   end
 
   private
+
+  def interaction_from_response(response, require_id: false, source_url:, output_language:)
+    response_body = response_body_from(response)
+    raise provider_error(response, response_body) unless response.is_a?(Net::HTTPSuccess)
+
+    id = response_body["id"]
+    status = response_body["status"]
+    if require_id && (!id.is_a?(String) || id.blank?)
+      raise RetryableError, "Gemini did not return a valid interaction ID."
+    end
+    raise RetryableError, UNREADABLE_RESPONSE_MESSAGE if status.blank?
+
+    brief = if status == "completed"
+      output_text = output_text_from(response_body)
+      raise RetryableError, UNREADABLE_RESPONSE_MESSAGE unless output_text.is_a?(String)
+
+      generated_brief_from(JSON.parse(output_text), source_url:, output_language:)
+    end
+
+    Interaction.new(id:, status:, brief:)
+  end
 
   def response_body_from(response)
     response_body = JSON.parse(response.body)
@@ -60,21 +90,26 @@ class GeminiAdapter
     content.filter_map { |part| part["text"] if part.is_a?(Hash) && part["type"] == "text" }.join.presence
   end
 
-  def post_interaction(source_url:, output_language:)
-    request = Net::HTTP::Post.new(INTERACTIONS_URI)
-    request["x-goog-api-key"] = ENV.fetch("GEMINI_API_KEY")
-    request["Content-Type"] = "application/json"
+  def interaction_payload(source_url:, output_language:)
     model = ENV.fetch("GEMINI_MODEL", "gemini-3.6-flash")
-    request.body = JSON.generate(
+    {
       model:,
+      background: true,
       input: [
         { type: "text", text: prompt(output_language) },
         { type: "video", uri: source_url }
       ],
       response_format: [ { type: "text", mime_type: "application/json", schema: response_schema } ]
-    )
+    }
+  end
 
-    Rails.logger.info("gemini.request model=#{model}")
+  def request(http_method, uri, body: nil)
+    request = http_method.new(uri)
+    request["x-goog-api-key"] = ENV.fetch("GEMINI_API_KEY")
+    request["Content-Type"] = "application/json"
+    request.body = JSON.generate(body) if body
+
+    Rails.logger.info("gemini.request method=#{http_method.name.demodulize} path=#{uri.path}")
     Net::HTTP.start(INTERACTIONS_URI.host, INTERACTIONS_URI.port, use_ssl: true, open_timeout: 10, read_timeout: 120) do |http|
       response = http.request(request)
       Rails.logger.info("gemini.response status=#{response.code}")
