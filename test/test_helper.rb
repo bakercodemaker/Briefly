@@ -1,24 +1,10 @@
 ENV["RAILS_ENV"] ||= "test"
 require_relative "../config/environment"
 require "rails/test_help"
+require "webmock/minitest"
 
-ENV["GEMINI_API_KEY"] ||= "test-key"
-
-module WorkspaceAccessTestHelper
-  def unlock_workspace(password: "a private test password")
-    with_owner_password(password) do
-      post "/access", params: { password: }
-    end
-  end
-
-  def with_owner_password(password)
-    previous_password = ENV.fetch("OWNER_PASSWORD", nil)
-    ENV["OWNER_PASSWORD"] = password
-    yield
-  ensure
-    ENV["OWNER_PASSWORD"] = previous_password
-  end
-end
+ENV["GEMINI_API_KEY"] = "test-key"
+WebMock.disable_net_connect!(allow_localhost: true)
 
 module BriefTestHelper
   def create_completed_brief(source_title:, source_channel:, source_url: nil, output_language: "pl", created_at: nil)
@@ -57,6 +43,5 @@ module ActiveSupport
 end
 
 class ActionDispatch::IntegrationTest
-  include WorkspaceAccessTestHelper
   include BriefTestHelper
 end

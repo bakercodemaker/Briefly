@@ -1,6 +1,4 @@
 class AnalysisRequestsController < ApplicationController
-  before_action :require_workspace_access
-
   def create
     @analysis_request = AnalysisRequest.new(analysis_request_params)
 

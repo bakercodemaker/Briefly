@@ -1,9 +1,5 @@
 Rails.application.routes.draw do
-  root "landing#show"
-
-  get "access", to: "access#new"
-  post "access", to: "access#create"
-  delete "access", to: "access#destroy"
+  root "workspace#show"
 
   get "workspace", to: "workspace#show"
   resources :analysis_requests, only: :create do

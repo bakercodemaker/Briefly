@@ -3,9 +3,7 @@ require "test_helper"
 class AnalysisRequestsTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
 
-  test "an owner submits a public YouTube URL and sees its queued request" do
-    unlock_workspace
-
+  test "a visitor submits a public YouTube URL and sees its queued request" do
     assert_difference("AnalysisRequest.count", 1) do
       post "/analysis_requests", params: { analysis_request: { source_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } }
     end
@@ -22,8 +20,7 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
     assert_select "li", /queued/i
   end
 
-  test "an owner receives configuration feedback before a request is stored" do
-    unlock_workspace
+  test "a visitor receives configuration feedback before a request is stored" do
     previous_key = ENV.delete("GEMINI_API_KEY")
 
     assert_no_difference("AnalysisRequest.count") do
@@ -36,15 +33,7 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
     ENV["GEMINI_API_KEY"] = previous_key
   end
 
-  test "an anonymous visitor cannot submit an analysis request" do
-    assert_no_difference("AnalysisRequest.count") do
-      post "/analysis_requests", params: { analysis_request: { source_url: "https://youtu.be/dQw4w9WgXcQ" } }
-    end
-
-    assert_redirected_to "/access"
-  end
-
-  test "an anonymous visitor cannot retry a recoverably failed analysis request" do
+  test "a visitor can retry a recoverably failed analysis request" do
     analysis_request = AnalysisRequest.create!(source_url: "https://youtu.be/dQw4w9WgXcQ")
     analysis_request.update!(
       lifecycle_state: "failed",
@@ -53,18 +42,15 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
       failure_message: "Gemini quota is temporarily exhausted."
     )
 
-    assert_no_enqueued_jobs do
+    assert_enqueued_with(job: GenerateBriefJob) do
       post "/analysis_requests/#{analysis_request.id}/retry"
     end
 
-    assert_redirected_to "/access"
-    assert_equal "failed", analysis_request.reload.lifecycle_state
-    assert analysis_request.recoverable_failure?
+    assert_redirected_to "/workspace"
+    assert_equal "queued", analysis_request.reload.lifecycle_state
   end
 
-  test "an owner receives validation feedback for malformed and unsupported source URLs" do
-    unlock_workspace
-
+  test "a visitor receives validation feedback for malformed and unsupported source URLs" do
     [ "not a url", "https://vimeo.com/123456", "https://www.youtube.com/watch?v=" ].each do |source_url|
       assert_no_difference("AnalysisRequest.count") do
         post "/analysis_requests", params: { analysis_request: { source_url: source_url } }
@@ -75,8 +61,7 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "an owner cannot queue a second active analysis request" do
-    unlock_workspace
+  test "a visitor cannot queue a second active analysis request" do
     AnalysisRequest.create!(source_url: "https://youtu.be/active")
 
     assert_no_difference("AnalysisRequest.count") do
@@ -87,8 +72,7 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
     assert_select "p", "Wait for an active analysis request to finish before queueing another."
   end
 
-  test "an owner archives a completed request and its Brief from active history" do
-    unlock_workspace
+  test "a visitor archives a completed request and its Brief from active history" do
     analysis_request = AnalysisRequest.create!(source_url: "https://youtu.be/dQw4w9WgXcQ")
     brief = create_brief_for(analysis_request, source_title: "Archive me")
     analysis_request.update!(lifecycle_state: "completed")
@@ -105,7 +89,6 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
   end
 
   test "the workspace keeps request history compact, expands to ten, and paginates older requests" do
-    unlock_workspace
     11.times do |index|
       AnalysisRequest.create!(source_url: "https://youtu.be/request#{index}").tap do |analysis_request|
         analysis_request.update_columns(lifecycle_state: "completed", active_slot: nil, created_at: index.minutes.ago)
@@ -131,7 +114,6 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
   end
 
   test "a completed request displays its returned video title instead of its YouTube URL" do
-    unlock_workspace
     analysis_request = AnalysisRequest.create!(source_url: "https://youtu.be/dQw4w9WgXcQ")
     create_brief_for(analysis_request, source_title: "Returned Gemini title")
     analysis_request.update!(lifecycle_state: "completed")
@@ -142,7 +124,6 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
   end
 
   test "archiving queued work cancels it before Gemini can claim it" do
-    unlock_workspace
     analysis_request = AnalysisRequest.create!(source_url: "https://youtu.be/dQw4w9WgXcQ")
 
     patch archive_analysis_request_path(analysis_request)
@@ -154,8 +135,7 @@ class AnalysisRequestsTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "an owner can browse archived Briefs outside the active library" do
-    unlock_workspace
+  test "a visitor can browse archived Briefs outside the active library" do
     analysis_request = AnalysisRequest.create!(source_url: "https://youtu.be/dQw4w9WgXcQ")
     create_brief_for(analysis_request, source_title: "Archived title")
     analysis_request.update!(lifecycle_state: "completed")

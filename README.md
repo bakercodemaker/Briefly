@@ -1,8 +1,8 @@
 # Briefly
 
-Briefly is a private, single-owner workspace for turning public YouTube videos into detailed, source-faithful Briefs. It is a downloadable portfolio project intended to run locally, not a deployed public service.
+Briefly turns a public YouTube video into a detailed, source-based reading brief. Paste a video link, let Gemini analyze it in the background, then read or revisit the saved result in your local library.
 
-The application demonstrates a focused Rails workflow: submit a source, persist the request, process it asynchronously with Gemini, and read the resulting immutable Brief in a small personal library.
+This is a small portfolio project built with Ruby on Rails. It runs on your computer and stores its data in SQLite. There is no account or password screen. The source code can be shared on GitHub, but keep the running app on your own machine; it is not set up for public hosting. Your `.env` file and local database are excluded from Git.
 
 **From video to brief:** YouTube URL → Solid Queue job → Gemini → saved Brief
 
@@ -29,125 +29,72 @@ This fictional example illustrates the output format. It is not a real Gemini re
 
 </details>
 
-## Product flow
+## Run it locally
 
-1. Unlock the password-gated Personal Workspace.
-2. Paste a public YouTube video URL.
-3. Queue an Analysis Request for background processing.
-4. Let Gemini generate an English Brief from the source.
-5. Read the saved Brief, review its key conclusions, and archive it when it is no longer active.
-
-Briefly is source-faithful by design. Generated content is constrained to the supplied source and may contain errors; it is not independent fact-checking or verified advice.
-
-## Screenshots
-
-The screenshots show the main product states without requiring a hosted demo or a shared API key.
-
-![Locked workspace](docs/screenshots/locked-workspace.png)
-
-![Personal Workspace](docs/screenshots/unlocked-workspace.png)
-
-The captures show the current English-language product flow.
-
-## Technology
-
-- Ruby on Rails 8.1
-- SQLite for application data and the Solid Queue database-backed job queue
-- Solid Queue for durable background Brief generation
-- Tailwind CSS 4
-- Gemini API through a small HTTP adapter seam
-- Rails integration, model, job, service, and configuration tests
-
-The application is deliberately a single Rails process model with a separate local jobs process. It does not require PostgreSQL, Redis, a separate frontend deployment, a public account system, or a hosted worker service.
-
-Briefly uses native Rails, SQLite, and Solid Queue as its primary local runtime.
-
-## Local setup
-
-Prerequisites:
-
-- Ruby matching `.ruby-version`
-- Bundler
-- Node.js and Yarn
-
-Create local environment variables and install dependencies:
+You will need Ruby 4.0.10, Node.js 20.11.1 or a compatible later 20.x release, Bundler, and Yarn. The versions used by the project are recorded in `.ruby-version` and `.node-version`.
 
 ```sh
+git clone https://github.com/bakercodemaker/Briefly.git
+cd briefly
 cp .env.example .env
+```
+
+Open `.env` and add your Gemini API key:
+
+```dotenv
+GEMINI_API_KEY=your-new-key-here
+```
+
+Then install and prepare the app:
+
+```sh
 bundle install
 yarn install
 bin/rails db:prepare
 yarn build:css
-```
-
-Set a private local password in `.env`:
-
-```dotenv
-OWNER_PASSWORD=choose-a-long-local-development-password
-```
-
-Start the web process, CSS watcher, and jobs process together:
-
-```sh
 bin/dev
 ```
 
-Then open <http://localhost:3000>, unlock the Personal Workspace, and submit a public YouTube URL.
+Visit <http://localhost:3000>. `bin/dev` starts the Rails web server, the background jobs process (`bin/jobs start`), and the CSS watcher. Stop all three with Ctrl+C.
 
-To run the processes separately:
+Docker is optional. If you prefer it, copy `.env.example` to `.env`, set the key there, then run `docker compose up --build` and open the same local address.
 
-```sh
-bin/rails server
-yarn build:css:watch
-bin/jobs start
+## Changing your Gemini key
+
+Create and manage keys from the [Google AI Studio API Keys page](https://aistudio.google.com/app/apikey). Change `GEMINI_API_KEY` in your local `.env` file, then restart `bin/dev`. Rails reads the key on the server; it is never sent to browser code. `.env` is ignored by Git, so do not paste a real key into this README, a commit, or a screenshot. `GEMINI_MODEL` in the same file selects the model; if omitted, the app uses `gemini-3.6-flash`.
+
+To rotate a key, create a new key in AI Studio, replace the value in `.env`, restart Briefly, and confirm generation works. Then delete the old key in AI Studio. Google’s [key guide](https://ai.google.dev/gemini-api/docs/api-key) has current key type and migration details.
+
+Briefly can open saved Briefs without an API key. A key is needed to submit a new analysis. Gemini processes the public YouTube URL you submit, and its output can be incomplete or wrong. Briefs are not independent fact-checking or verified advice.
+
+## How a video becomes a Brief
+
+```mermaid
+flowchart LR
+    A[You paste a YouTube URL] --> B[Rails validates and saves an Analysis Request]
+    B --> C[Solid Queue stores a background job in SQLite]
+    C --> D[Jobs process claims the job]
+    D --> E[Gemini adapter sends the URL and prompt to Gemini]
+    E --> F[Gemini returns structured Brief data]
+    F --> G[Rails saves the Brief in SQLite]
+    G --> H[You read it in the workspace]
+    E -. temporary failure .-> C
 ```
 
-Docker Compose is also retained as an optional local development path:
+See [the learning guide](docs/LEARNING_GUIDE.md) for a friendly tour of Rails, SQLite, Solid Queue, background jobs, the Gemini adapter, retries, and the code that connects them.
 
-```sh
-docker compose up --build
-```
+## A few project choices
 
-## Gemini API key configuration
+- Rails renders the pages and handles the form, validation, and saved records.
+- SQLite keeps the Briefs and queued jobs on your machine.
+- Solid Queue makes generation continue outside the web request and keeps queued work if the server restarts.
+- The Gemini adapter keeps provider-specific HTTP details in one replaceable class.
+- Generated Briefs are saved as read-only records. You can archive them without changing their content.
 
-`GEMINI_API_KEY` is read only by the Rails server and must never be committed or exposed to browser code. Add your own key to `.env` when you want to generate a new Brief:
+To run the automated checks, use `bin/rails test`. Integration tests use a fake Gemini adapter; adapter tests use WebMock to exercise HTTP requests without a real API key or network access.
 
-```dotenv
-GEMINI_API_KEY=your-server-side-gemini-api-key
-GEMINI_MODEL=gemini-3.6-flash
-```
+## Checks on GitHub
 
-`GEMINI_API_KEY` is optional when opening existing local Briefs, but it is required before submitting a new Analysis Request. Each person running this downloadable project must supply and manage their own Gemini credentials and quota.
+The workflow in `.github/workflows/ci.yml` runs when you open or update a pull request, and when code is pushed to `main`. It runs Rails security scans, RuboCop, and the test suite. It uses a dummy Gemini key and blocks outbound network requests, so GitHub does not need your real API key.
 
-The application sends the public YouTube URL to Gemini for processing. Review Google's current Gemini terms, quotas, and data-handling policies before using personal or sensitive source material.
-
-## Tests and checks
-
-Run the Rails test suite with:
-
-```sh
-bin/rails test
-```
-
-Useful repository checks include:
-
-```sh
-bin/rubocop
-bin/brakeman
-bin/bundler-audit
-```
-
-The Gemini adapter is tested at its HTTP boundary with controlled responses. Integration tests exercise the user-visible Rails flow without requiring a network request or a real API key.
-
-## Limitations and publication scope
-
-This project is intentionally not a public hosted service.
-
-- The Personal Workspace is single-owner and password-gated.
-- There is no registration, multi-user account system, public library, or live public generation form.
-- Gemini usage is subject to the configured account's quota, latency, availability, and model behavior.
-- A generated Brief may be incomplete or inaccurate because it is an AI-generated interpretation of a source.
-- Local SQLite storage and the local jobs process are chosen for portability and inspectability, not horizontal scale.
-- A live public deployment was evaluated and abandoned after the free-tier host introduced long delays around application wake/build behavior. A shared public Gemini key would also make reliable access unsafe under quota limits.
-
-Screenshots communicate the completed product flow without requiring visitors to wait for a sleeping free-tier service or consume someone else's Gemini quota. The repository is therefore best understood as a polished, runnable portfolio codebase that reviewers can download and inspect locally.
+To see a run, open the repository on GitHub, choose **Actions**, then open the latest **CI** run. Select a job to see its steps and logs. Fix a failing step, push the changes, and GitHub starts a new run. GitHub’s [workflow run guide](https://docs.github.com/en/actions/how-tos/monitor-workflows/view-workflow-run-history) has screenshots of the run and log screens. To require checks before merging, open **Settings → Rules → Rulesets**, create a branch ruleset for `main`, enable **Require status checks to pass**, and select `scan_ruby`, `lint`, and `test`. See GitHub’s [ruleset instructions](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository) for details.

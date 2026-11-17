@@ -1,6 +1,4 @@
 class WorkspaceController < ApplicationController
-  before_action :require_workspace_access
-
   def show
     @open_brief = Brief.find_by(id: params[:brief_id])
 
