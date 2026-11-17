@@ -13,6 +13,10 @@ class GenerateBriefJob < ApplicationJob
     end
 
     accept_interaction(analysis_request, interaction)
+  rescue GeminiAdapter::SubmissionTimeout => error
+    fail_request(analysis_request_id, error.message, recoverable: true)
+  rescue GeminiAdapter::SubmissionResponseError => error
+    fail_ambiguous_submission(analysis_request_id, error)
   rescue GeminiAdapter::RetryableError => error
     handle_retryable_failure(analysis_request_id, error)
   rescue GeminiAdapter::Error => error
@@ -40,12 +44,16 @@ class GenerateBriefJob < ApplicationJob
   def accept_interaction(analysis_request, interaction)
     AnalysisRequest.transaction do
       analysis_request.lock!
-      return if analysis_request.archived?
+      if analysis_request.archived?
+        CancelGeminiInteractionJob.perform_later(interaction.id)
+        return
+      end
 
       analysis_request.update!(
         gemini_interaction_id: interaction.id,
         gemini_accepted_at: Time.current,
         gemini_interaction_check_count: 0,
+        automatic_retry_count: 0,
         recoverable_failure: false,
         failure_message: nil
       )
@@ -59,7 +67,7 @@ class GenerateBriefJob < ApplicationJob
           analysis_request.update!(
             lifecycle_state: interaction.status == "cancelled" ? "cancelled" : "failed",
             recoverable_failure: interaction.status != "cancelled",
-            failure_message: "Gemini could not complete this analysis (#{interaction.status})."
+            failure_message: interaction.message.presence || "Gemini could not complete this analysis (#{interaction.status})."
           )
         end
       end
@@ -103,6 +111,25 @@ class GenerateBriefJob < ApplicationJob
     end
 
     fail_request(analysis_request.id, error.message, recoverable: true) unless analysis_request.archived?
+  end
+
+  def fail_ambiguous_submission(analysis_request_id, error)
+    analysis_request = AnalysisRequest.find(analysis_request_id)
+    analysis_request.with_lock do
+      if analysis_request.archived?
+        CancelGeminiInteractionJob.perform_later(error.interaction_id) if error.interaction_id.present?
+        return
+      end
+      return unless analysis_request.lifecycle_state == "processing" && analysis_request.gemini_interaction_id.nil?
+
+      analysis_request.update!(
+        gemini_interaction_id: error.interaction_id,
+        gemini_accepted_at: error.interaction_id.present? ? Time.current : nil,
+        lifecycle_state: "failed",
+        recoverable_failure: true,
+        failure_message: error.message
+      )
+    end
   end
 
   def fail_request(analysis_request_id, message, recoverable:)

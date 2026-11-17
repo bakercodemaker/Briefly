@@ -8,6 +8,7 @@ class GeminiAdapter
 
   class Error < StandardError; end
   class TerminalError < Error; end
+  class SubmissionTimeout < Error; end
   class RetryableError < Error
     attr_reader :retry_after_seconds
 
@@ -17,7 +18,16 @@ class GeminiAdapter
     end
   end
 
-  Interaction = Struct.new(:id, :status, :brief, keyword_init: true)
+  class SubmissionResponseError < RetryableError
+    attr_reader :interaction_id
+
+    def initialize(message, interaction_id: nil)
+      super(message)
+      @interaction_id = interaction_id
+    end
+  end
+
+  Interaction = Struct.new(:id, :status, :brief, :message, keyword_init: true)
 
   INTERACTIONS_URI = URI("https://generativelanguage.googleapis.com/v1beta/interactions")
 
@@ -27,10 +37,20 @@ class GeminiAdapter
 
   def create_interaction(source_url:, output_language:)
     response = request(Net::HTTP::Post, INTERACTIONS_URI, body: interaction_payload(source_url:, output_language:))
+    raise SubmissionTimeout, "Gemini submission timed out. Please retry manually." if response.code.to_i == 408
     interaction_from_response(response, require_id: true, source_url:, output_language:)
+  rescue Net::ReadTimeout, Net::WriteTimeout => error
+    raise SubmissionTimeout, "Gemini submission timed out. Please retry manually: #{error.message}"
+  rescue RetryableError => error
+    raise SubmissionResponseError.new(error.message, interaction_id: interaction_id_from_response(response)) if response.is_a?(Net::HTTPSuccess)
+
+    raise
   rescue JSON::ParserError, KeyError, ArgumentError => error
-    raise RetryableError, "Gemini returned an unreadable interaction: #{error.message}"
-  rescue Net::OpenTimeout, Net::ReadTimeout, SocketError => error
+    message = "Gemini returned an unreadable interaction: #{error.message}"
+    raise SubmissionResponseError.new(message, interaction_id: interaction_id_from_response(response)) if response.is_a?(Net::HTTPSuccess)
+
+    raise RetryableError, message
+  rescue Net::OpenTimeout, SocketError => error
     raise RetryableError, "Gemini is temporarily unavailable: #{error.message}"
   end
 
@@ -43,6 +63,18 @@ class GeminiAdapter
     interaction
   rescue JSON::ParserError, KeyError, ArgumentError => error
     raise RetryableError, "Gemini returned an unreadable interaction: #{error.message}"
+  rescue Net::OpenTimeout, Net::ReadTimeout, SocketError => error
+    raise RetryableError, "Gemini is temporarily unavailable: #{error.message}"
+  end
+
+  def cancel_interaction(id)
+    uri = URI("#{INTERACTIONS_URI}/#{URI.encode_www_form_component(id)}/cancel")
+    response = request(Net::HTTP::Post, uri)
+    return if response.is_a?(Net::HTTPSuccess)
+
+    raise provider_error(response, response_body_from(response))
+  rescue JSON::ParserError, KeyError, ArgumentError => error
+    raise RetryableError, "Gemini returned an unreadable cancellation response: #{error.message}"
   rescue Net::OpenTimeout, Net::ReadTimeout, SocketError => error
     raise RetryableError, "Gemini is temporarily unavailable: #{error.message}"
   end
@@ -67,7 +99,18 @@ class GeminiAdapter
       generated_brief_from(JSON.parse(output_text), source_url:, output_language:)
     end
 
-    Interaction.new(id:, status:, brief:)
+    details = response_body["error"]
+    message = details["message"] if details.is_a?(Hash)
+    message ||= response_body["message"]
+    Interaction.new(id:, status:, brief:, message: message.presence)
+  end
+
+  def interaction_id_from_response(response)
+    body = JSON.parse(response.body)
+    id = body["id"] if body.is_a?(Hash)
+    id if id.is_a?(String) && id.present?
+  rescue JSON::ParserError, TypeError
+    nil
   end
 
   def response_body_from(response)
@@ -129,8 +172,16 @@ class GeminiAdapter
   end
 
   def retry_after_seconds(response, error_details)
-    header_delay = response["retry-after"]&.to_f if response.is_a?(Net::HTTPResponse)
-    return header_delay if header_delay&.positive?
+    header = response["retry-after"] if response.is_a?(Net::HTTPResponse)
+    header_delay = header.to_s.match?(/\A\d+(?:\.\d+)?\z/) ? header.to_f : nil
+    if header.present? && !header_delay
+      begin
+        header_delay = Time.httpdate(header) - Time.current
+      rescue ArgumentError
+        header_delay = nil
+      end
+    end
+    return header_delay if header_delay&.positive? && header_delay.finite?
 
     details = error_details["details"] if error_details.is_a?(Hash)
     retry_delay = details&.filter_map { |detail| detail["retryDelay"] if detail.is_a?(Hash) }&.first

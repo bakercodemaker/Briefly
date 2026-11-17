@@ -41,6 +41,9 @@
               <% end %>
               <%= button_to "Archive", archive_analysis_request_path(analysis_request), method: :patch, class: "text-sm font-semibold text-rose-700 underline", form: { data: { turbo_confirm: "Archive this Analysis Request? Its Brief will be moved to Archived Briefs. Any queued or processing analysis will be cancelled." } } %>
             </div>
+            <% if analysis_request.active_lifecycle? && analysis_request.automatic_retry_count.positive? && analysis_request.failure_message.present? %>
+              <p class="basis-full text-sm text-amber-700">Retrying <%= analysis_request.gemini_interaction_id.present? ? "status check" : "submission" %> (<%= analysis_request.automatic_retry_count %> of <%= analysis_request.gemini_interaction_id.present? ? CheckGeminiInteractionJob::MAX_AUTOMATIC_RETRIES : GenerateBriefJob::MAX_AUTOMATIC_RETRIES %>).</p>
+            <% end %>
             <% if analysis_request.failure_message.present? %>
               <p class="basis-full text-sm text-rose-700"><%= analysis_request.failure_message %></p>
             <% end %>

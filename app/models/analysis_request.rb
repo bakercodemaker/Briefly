@@ -34,12 +34,14 @@ class AnalysisRequest < ApplicationRecord
     with_lock do
       return if archived?
 
+      interaction_to_cancel = gemini_interaction_id if cancellable?
       update!(
         archived_at: Time.current,
         lifecycle_state: cancellable? ? "cancelled" : lifecycle_state,
         recoverable_failure: false,
         failure_message: nil
       )
+      CancelGeminiInteractionJob.perform_later(interaction_to_cancel) if interaction_to_cancel.present?
     end
   end
 
@@ -67,7 +69,7 @@ class AnalysisRequest < ApplicationRecord
     return false unless generated_brief.is_a?(GeneratedBrief)
 
     create_brief!(generated_brief.to_h.merge(source_url:, output_language:))
-    update!(lifecycle_state: "completed", recoverable_failure: false, failure_message: nil)
+    update!(lifecycle_state: "completed", recoverable_failure: false, failure_message: nil, automatic_retry_count: 0)
     true
   end
 
