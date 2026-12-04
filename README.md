@@ -8,6 +8,27 @@ The application demonstrates a focused Rails workflow: submit a source, persist 
 
 ![Completed Brief](docs/screenshots/completed-brief.png)
 
+### Start with the code
+
+[Background job](app/jobs/generate_brief_job.rb) · [Gemini HTTP adapter](app/services/gemini_adapter.rb) · [Adapter tests](test/services/gemini_adapter_test.rb)
+
+<details>
+<summary>Read a sample brief excerpt</summary>
+
+This fictional example illustrates the output format. It is not a real Gemini response.
+
+**Source:** A short walkthrough of moving report generation out of a web request.
+
+**Overview:** The walkthrough follows a report request from submission to completion. The web request records the work, while a separate worker generates the report.
+
+**Key conclusions:**
+
+- The user can leave the page while the report is generated.
+- Saving the request and its status gives the interface a way to show progress and explain failures.
+- Background processing is useful when work is slow, but callers still need to know whether it eventually succeeded.
+
+</details>
+
 ## Product flow
 
 1. Unlock the password-gated Personal Workspace.
