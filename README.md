@@ -4,6 +4,10 @@ Briefly is a private, single-owner workspace for turning public YouTube videos i
 
 The application demonstrates a focused Rails workflow: submit a source, persist the request, process it asynchronously with Gemini, and read the resulting immutable Brief in a small personal library.
 
+**From video to brief:** YouTube URL → Solid Queue job → Gemini → saved Brief
+
+![Completed Brief](docs/screenshots/completed-brief.png)
+
 ## Product flow
 
 1. Unlock the password-gated Personal Workspace.
@@ -21,8 +25,6 @@ The screenshots show the main product states without requiring a hosted demo or 
 ![Locked workspace](docs/screenshots/locked-workspace.png)
 
 ![Personal Workspace](docs/screenshots/unlocked-workspace.png)
-
-![Completed Brief](docs/screenshots/completed-brief.png)
 
 The captures show the current English-language product flow.
 
