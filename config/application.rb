@@ -11,7 +11,7 @@ module App
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 8.1
     config.active_job.queue_adapter = :solid_queue
-    config.solid_queue.connects_to = { database: { writing: :primary } }
+    # Solid Queue must share the primary connection for atomic SQLite transactions.
 
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.

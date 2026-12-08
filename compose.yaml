@@ -5,9 +5,11 @@ services:
       dockerfile: Dockerfile.dev
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
       RAILS_ENV: development
+      BIND_ADDRESS: 0.0.0.0
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - .:/app
       - bundle:/usr/local/bundle

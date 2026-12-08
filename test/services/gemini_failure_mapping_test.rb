@@ -23,6 +23,15 @@ class GeminiFailureMappingTest < ActiveSupport::TestCase
     interaction = GeminiAdapter.new.get_interaction("accepted", source_url: SOURCE_URL, output_language: "en")
     assert_equal "Provider stopped work", interaction.message
   end
+
+  test "a failed interaction retains the explanation from the errors array" do
+    stub_request(:get, "#{ENDPOINT}/accepted").to_return(
+      status: 200, body: { id: "accepted", status: "failed", errors: [ { message: "There was a problem processing your request.", code: "INTERNAL" } ] }.to_json
+    )
+
+    interaction = GeminiAdapter.new.get_interaction("accepted", source_url: SOURCE_URL, output_language: "en")
+    assert_equal "There was a problem processing your request.", interaction.message
+  end
   test "malformed successful submissions preserve an available interaction ID" do
     stub_request(:post, ENDPOINT).to_return(status: 200, body: { id: "accepted" }.to_json)
     error = assert_raises(GeminiAdapter::SubmissionResponseError) do

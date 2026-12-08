@@ -101,6 +101,8 @@ class GeminiAdapter
 
     details = response_body["error"]
     message = details["message"] if details.is_a?(Hash)
+    errors = response_body["errors"]
+    message ||= errors.filter_map { |error| error["message"].presence if error.is_a?(Hash) }.first if errors.is_a?(Array)
     message ||= response_body["message"]
     Interaction.new(id:, status:, brief:, message: message.presence)
   end
